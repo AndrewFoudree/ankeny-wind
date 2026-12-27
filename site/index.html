@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ankeny wind</title>
+<style>
+  .viz-root {
+    color-scheme: light;
+    --surface-0: #f6f6f4;
+    --surface-1: #ffffff;
+    --border: #e2e2de;
+    --text-primary: #191919;
+    --text-secondary: #666666;
+    --match: #257de0;
+    --match-tint: #dceafb;
+    --other-tint: #f0f0ee;
+    --night: #fafaf9;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) .viz-root {
+      color-scheme: dark;
+      --surface-0: #111111;
+      --surface-1: #191919;
+      --border: #2e2e2e;
+      --text-primary: #efefef;
+      --text-secondary: #9c9c9c;
+      --match: #338ced;
+      --match-tint: #16314f;
+      --other-tint: #242424;
+      --night: #1d1d1d;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .viz-root { background: var(--surface-0); color: var(--text-primary); min-height: 100vh; padding: 24px 16px 48px; }
+  main { max-width: 1100px; margin: 0 auto; }
+  h1 { font-size: 24px; margin: 0 0 4px; }
+  h2 { font-size: 17px; margin: 28px 0 10px; }
+  .sub { color: var(--text-secondary); margin: 0; }
+  .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+  .hero { margin-top: 20px; display: flex; gap: 16px; align-items: center; }
+  .hero .big { font-size: 22px; font-weight: 650; }
+  .badge { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-weight: 600; font-size: 13px; }
+  .badge.yes { background: var(--match-tint); color: var(--text-primary); border: 1px solid var(--match); }
+  .badge.no { background: var(--other-tint); color: var(--text-secondary); border: 1px solid var(--border); }
+  .legend { display: flex; gap: 18px; flex-wrap: wrap; color: var(--text-secondary); font-size: 13px; margin-bottom: 10px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .swatch { width: 14px; height: 14px; border-radius: 3px; display: inline-block; }
+  .grid { overflow-x: auto; }
+  .row { display: grid; grid-template-columns: 112px repeat(24, minmax(26px, 1fr)) 84px; gap: 2px; align-items: center; }
+  .row + .row { margin-top: 2px; }
+  .row.head div { font-size: 11px; color: var(--text-secondary); text-align: center; }
+  .day { font-size: 13px; white-space: nowrap; padding-right: 6px; }
+  .day.today { font-weight: 700; }
+  .day small { color: var(--text-secondary); }
+  .cell { height: 30px; border-radius: 4px; display: flex; align-items: center; justify-content: center; background: var(--other-tint); position: relative; cursor: default; }
+  .cell.night { background: var(--night); }
+  .cell.match { background: var(--match-tint); }
+  .cell.match svg { color: var(--match); }
+  .cell svg { width: 16px; height: 16px; color: var(--text-secondary); }
+  .cell.empty { background: transparent; }
+  .cell:hover { outline: 2px solid var(--text-primary); outline-offset: -1px; }
+  .sum { font-size: 12px; text-align: right; color: var(--text-secondary); }
+  .sum.alert { color: var(--text-primary); font-weight: 650; }
+  .divider { height: 1px; background: var(--border); margin: 8px 0; }
+  #tip { position: fixed; pointer-events: none; background: var(--surface-1); color: var(--text-primary); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 13px; box-shadow: 0 4px 14px rgba(0,0,0,.15); display: none; z-index: 10; }
+  details { margin-top: 24px; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+  th { color: var(--text-secondary); font-weight: 600; }
+  .note { color: var(--text-secondary); font-size: 13px; margin-top: 16px; }
+</style>
+</head>
+<body>
+<div class="viz-root">
+<main>
+  <h1>Ankeny wind</h1>
+  <p class="sub" id="sub">Loading…</p>
+
+  <div class="card hero" id="hero"></div>
+
+  <h2>Hour by hour</h2>
+  <div class="legend">
+    <span><i class="swatch" style="background:var(--match-tint);border:1px solid var(--match)"></i>From the <b id="arc-label">north or east</b></span>
+    <span><i class="swatch" style="background:var(--other-tint);border:1px solid var(--border)"></i>Other directions</span>
+    <span><i class="swatch" style="background:var(--night);border:1px dashed var(--border)"></i>Night (doesn't count)</span>
+    <span>Arrows point the way the wind blows</span>
+  </div>
+  <div class="card grid" id="grid"></div>
+
+  <details class="card">
+    <summary>Table view</summary>
+    <table id="table"><thead><tr><th>Day</th><th>Daytime hours from N/E</th><th>Main direction</th><th>Max gust</th><th>Alert</th></tr></thead><tbody></tbody></table>
+  </details>
+
+  <p class="note" id="note"></p>
+</main>
+<div id="tip"></div>
+</div>
+<script>
+const COMPASS = ["N","NNE","NE","ENE","E","ESE","SE","SSE","S","SSW","SW","WSW","W","WNW","NW","NNW"];
+const compass = (d) => COMPASS[Math.floor(((d % 360) + 11.25) / 22.5) % 16];
+function inArc(deg, a, b) { deg %= 360; return a <= b ? deg >= a && deg <= b : deg >= a || deg <= b; }
+const fmtDay = (iso) => new Date(iso + "T12:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+
+function parseCsv(text) {
+  const [head, ...lines] = text.trim().split("\n");
+  const cols = head.split(",");
+  return lines.map((l) => Object.fromEntries(l.split(",").map((v, i) => [cols[i], v])));
+}
+
+const ARROW = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1 L12.5 9 H9.2 V15 H6.8 V9 H3.5 Z" fill="currentColor"/></svg>';
+
+async function main() {
+  const fc = await (await fetch("data/forecast.json", { cache: "no-store" })).json();
+  let hist = [];
+  try { hist = parseCsv(await (await fetch("data/history.csv", { cache: "no-store" })).text()); } catch (_) {}
+
+  const arc = fc.alert_arc, dt = fc.daytime;
+  document.getElementById("arc-label").textContent = arc.label;
+  const updated = new Date(fc.updated);
+  document.getElementById("sub").textContent =
+    `${fc.place} · forecast updated ${updated.toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit" })}`;
+
+  // Hours by day: history for the past, forecast for today onward.
+  const today = fc.hours[0].time.slice(0, 10);
+  const byDay = new Map();
+  const add = (h) => {
+    const d = h.time.slice(0, 10);
+    if (!byDay.has(d)) byDay.set(d, new Map());
+    byDay.get(d).set(+h.time.slice(11, 13), { time: h.time, deg: +h.direction_deg, speed: +h.speed_mph, gust: +h.gust_mph, past: h.past });
+  };
+  const cutoff = new Date(today + "T12:00"); cutoff.setDate(cutoff.getDate() - 14);
+  hist.filter((h) => h.time.slice(0, 10) < today && new Date(h.time) >= cutoff).forEach((h) => add({ ...h, past: true }));
+  hist.filter((h) => h.time.slice(0, 10) === today).forEach((h) => add({ ...h, past: true }));
+  fc.hours.forEach((h) => { const d = h.time.slice(0, 10), hr = +h.time.slice(11, 13);
+    if (!(byDay.get(d) && byDay.get(d).get(hr) && byDay.get(d).get(hr).past)) add(h); });
+
+  const verdict = Object.fromEntries(fc.days.map((d) => [d.date, d]));
+  const tomorrowIso = (() => { const t = new Date(today + "T12:00"); t.setDate(t.getDate() + 1); return t.toISOString().slice(0, 10); })();
+
+  // Hero: tomorrow.
+  const tv = verdict[tomorrowIso];
+  const hero = document.getElementById("hero");
+  hero.innerHTML = tv
+    ? `<div><div class="sub">Tomorrow · ${fmtDay(tomorrowIso)}</div>
+         <div class="big">${tv.alert ? `Wind from the ${arc.label}` : `Not a ${arc.label} wind day`}</div>
+         <div class="sub">${tv.matching_hours} of ${tv.daytime_hours} daytime hours from the ${arc.label} · mostly ${tv.main_direction} · gusts to ${Math.round(tv.max_gust_mph)} mph</div></div>
+       <span class="badge ${tv.alert ? "yes" : "no"}">${tv.alert ? "▲ Alert sent" : "No alert"}</span>`
+    : `<div class="sub">No forecast for tomorrow yet.</div>`;
+
+  // Grid.
+  const grid = document.getElementById("grid");
+  let html = '<div class="row head"><div></div>' +
+    Array.from({ length: 24 }, (_, h) => `<div>${h % 3 === 0 ? (h === 0 ? "12a" : h < 12 ? h + "a" : h === 12 ? "12p" : (h - 12) + "p") : ""}</div>`).join("") + "<div></div></div>";
+  const days = [...byDay.keys()].sort();
+  days.forEach((d) => {
+    if (d === today) html += '<div class="divider"></div>';
+    const hrs = byDay.get(d);
+    const day = (() => {
+      const hs = [...hrs.values()].filter((h) => { const hr = +h.time.slice(11, 13); return hr >= dt.first_hour && hr <= dt.last_hour; });
+      const m = hs.filter((h) => inArc(h.deg, arc.from_deg, arc.to_deg)).length;
+      return { m, n: hs.length, alert: hs.length > 0 && m / hs.length >= fc.min_share };
+    })();
+    html += `<div class="row"><div class="day ${d === today ? "today" : ""}">${fmtDay(d)}${d === today ? " <small>today</small>" : d < today ? " <small>actual</small>" : ""}</div>`;
+    for (let hr = 0; hr < 24; hr++) {
+      const h = hrs.get(hr);
+      if (!h) { html += '<div class="cell empty"></div>'; continue; }
+      const night = hr < dt.first_hour || hr > dt.last_hour;
+      const match = inArc(h.deg, arc.from_deg, arc.to_deg);
+      const cls = night ? "night" : match ? "match" : "";
+      html += `<div class="cell ${cls}" data-t="${h.time}" data-deg="${h.deg}" data-s="${h.speed}" data-g="${h.gust}" data-past="${h.past ? 1 : 0}">` +
+        `<span style="display:inline-flex;transform:rotate(${(h.deg + 180) % 360}deg)">${ARROW}</span></div>`;
+    }
+    html += `<div class="sum ${day.alert ? "alert" : ""}">${day.n ? `${day.m}/${day.n} h${day.alert ? " ▲" : ""}` : ""}</div></div>`;
+  });
+  grid.innerHTML = html;
+
+  // Tooltip.
+  const tip = document.getElementById("tip");
+  grid.addEventListener("mousemove", (e) => {
+    const c = e.target.closest(".cell[data-t]");
+    if (!c) { tip.style.display = "none"; return; }
+    const t = new Date(c.dataset.t);
+    const deg = +c.dataset.deg;
+    tip.innerHTML = `<b>${t.toLocaleString("en-US", { weekday: "short", hour: "numeric" })}</b> · ${c.dataset.past === "1" ? "actual" : "forecast"}<br>
+      From ${compass(deg)} (${deg}°)${inArc(deg, arc.from_deg, arc.to_deg) ? " · " + arc.label : ""}<br>
+      ${(+c.dataset.s).toFixed(0)} mph, gusts ${(+c.dataset.g).toFixed(0)} mph`;
+    tip.style.display = "block";
+    tip.style.left = Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8) + "px";
+    tip.style.top = (e.clientY + 14) + "px";
+  });
+  grid.addEventListener("mouseleave", () => (tip.style.display = "none"));
+
+  // Table view (forecast days).
+  document.querySelector("#table tbody").innerHTML = fc.days.map((d) =>
+    `<tr><td>${fmtDay(d.date)}</td><td>${d.matching_hours} of ${d.daytime_hours}</td><td>${d.main_direction}</td><td>${Math.round(d.max_gust_mph)} mph</td><td>${d.alert ? "Yes" : "—"}</td></tr>`).join("");
+
+  document.getElementById("note").textContent =
+    `A day counts when at least ${Math.round(fc.min_share * 100)}% of the hours from ${dt.first_hour}:00 to ${dt.last_hour + 1}:00 have the wind coming from ${arc.from_deg}° round to ${arc.to_deg}°. ` +
+    `Wind data: Open-Meteo, for central Ankeny. "Actual" hours are the model's best estimate, not a backyard station.`;
+}
+main().catch((e) => { document.getElementById("sub").textContent = "Could not load the wind data: " + e.message; });
+</script>
+</body>
+</html>

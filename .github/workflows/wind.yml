@@ -1,0 +1,79 @@
+name: Wind check
+
+on:
+  schedule:
+    # Four times a day: 6 AM, noon, 6 PM and midnight Central Standard Time
+    # (an hour later in daylight time). Each run refreshes the dashboard; the
+    # first run that sees tomorrow as a north/east wind day opens the alert.
+    - cron: "0 0,6,12,18 * * *"
+  push:
+    branches: [main]
+    paths-ignore: ["data/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: wind
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Fetch the forecast
+        id: wind
+        run: python wind.py
+
+      - name: Commit the data
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data
+          if git diff --cached --quiet; then echo "no change"; exit 0; fi
+          git commit -m "wind: $(date -u +%Y-%m-%dT%H:%MZ)"
+          for i in 1 2 3; do git pull --rebase -X theirs && git push && exit 0; sleep 5; done
+          exit 1
+
+      - name: Open the day-before alert
+        if: steps.wind.outputs.alert == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DATE: ${{ steps.wind.outputs.date }}
+          TITLE: ${{ steps.wind.outputs.title }}
+          BODY: ${{ steps.wind.outputs.body }}
+        run: |
+          gh label create wind-alert --color 257de0 --description "Day-before wind alert" 2>/dev/null || true
+          marker="wind-alert:${DATE}"
+          if gh issue list --state all --label wind-alert --limit 100 --json body \
+               --jq '.[].body' | grep -qF "$marker"; then
+            echo "Alert for $DATE already opened"
+          else
+            gh issue create --title "$TITLE" --body "$BODY" --label wind-alert
+          fi
+
+      - name: Stage the site
+        run: |
+          mkdir -p _site
+          cp site/index.html _site/
+          cp -r data _site/data
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deploy
+        uses: actions/deploy-pages@v4

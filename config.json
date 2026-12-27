@@ -1,0 +1,18 @@
+{
+  "place": "Ankeny, Iowa",
+  "latitude": 41.73,
+  "longitude": -93.60,
+  "timezone": "America/Chicago",
+  "alert_arc": {
+    "label": "north or east",
+    "from_deg": 337.5,
+    "to_deg": 112.5
+  },
+  "daytime": {
+    "first_hour": 7,
+    "last_hour": 20
+  },
+  "min_share": 0.5,
+  "forecast_days": 7,
+  "history_days_shown": 14
+}
